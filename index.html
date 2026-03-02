@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AEGIS - Live Protocol v3.0</title>
+    <title>AEGIS - Advanced Tactical Protocol v6.0</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src='https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js'></script>
     <link href='https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css' rel='stylesheet' />
@@ -11,362 +11,572 @@
     <style>
         @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
 
-        body {
-            font-family: 'JetBrains Mono', monospace;
-            background-color: #000000;
-            color: #FFB000;
-            user-select: none;
-            margin: 0;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-        }
+        body { font-family: 'JetBrains Mono', monospace; background-color: #050505; color: #FFB000; user-select: none; margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* Scanline Overlay for HUD Effect */
+        body::before { content: " "; display: block; position: absolute; top: 0; left: 0; bottom: 0; right: 0; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%); background-size: 100% 4px; z-index: 100; pointer-events: none; opacity: 0.4; }
+
+        /* Smooth UI Panels */
+        .glass-panel { background: rgba(15, 15, 15, 0.7); backdrop-filter: blur(8px); border: 1px solid rgba(255, 176, 0, 0.3); border-radius: 12px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5), inset 0 0 20px rgba(255, 176, 0, 0.05); transition: all 0.3s ease; }
+
+        /* Glowing Text */
+        .text-glow-amber { text-shadow: 0 0 10px rgba(255, 176, 0, 0.5); }
+        .text-glow-green { text-shadow: 0 0 10px rgba(0, 255, 65, 0.6); }
+        .text-glow-red { text-shadow: 0 0 15px rgba(255, 17, 0, 0.8); }
 
         /* Animations */
-        .animate-gps-pulse { animation: gpsPulse 2s infinite; }
-        @keyframes gpsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+        .animate-gps-pulse { animation: gpsPulse 1.5s infinite; }
+        @keyframes gpsPulse { 0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 10px #00FF41; } 50% { opacity: 0.4; transform: scale(0.8); box-shadow: 0 0 0px #00FF41; } }
 
-        /* Mapbox Customizations */
-        .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
-        .map-amber-tint { mix-blend-mode: color; pointer-events: none; transition: opacity 0.3s; }
+        .animate-radar-sweep { animation: radarSweep 3s infinite linear; }
+        @keyframes radarSweep { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 
-        /* Smooth Fade Transitions */
-        .fade-enter { opacity: 0; transform: translateY(10px); transition: opacity 0.4s ease-out, transform 0.4s ease-out; }
-        .fade-enter-active { opacity: 1; transform: translateY(0); }
+        .sos-strobe { animation: strobe 0.5s infinite alternate; }
+        @keyframes strobe { 0% { background-color: #330000; } 100% { background-color: #880000; } }
 
+        /* Radio Visualizer Bars */
+        .viz-bar { width: 6px; background-color: #00FF41; border-radius: 2px; transform-origin: bottom; animation: eq 1s ease-in-out infinite alternate; }
+        .viz-bar.paused { animation-play-state: paused; height: 4px !important; }
+        @keyframes eq { 0% { height: 4px; } 100% { height: 100%; } }
+
+        /* Tab Transitions */
         .tab-hidden { display: none !important; }
+        .fade-in-up { animation: fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; opacity: 0; transform: translateY(20px); }
+        @keyframes fadeInUp { to { opacity: 1; transform: translateY(0); } }
+        
+        .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
+        .map-amber-tint { mix-blend-mode: color; pointer-events: none; transition: opacity 0.5s ease; }
+        
+        /* Terminal Typing Cursor */
+        .typing-cursor::after { content: '█'; animation: blink 1s step-start infinite; color: #00FF41; margin-left: 2px; }
+        @keyframes blink { 50% { opacity: 0; } }
 
-        /* Custom Scrollbar for Manual */
         ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-track { background: #000; }
-        ::-webkit-scrollbar-thumb { background: #2D2D2D; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 176, 0, 0.4); border-radius: 4px; }
     </style>
 </head>
-<body class="flex flex-col h-screen">
+<body class="flex flex-col h-screen relative">
 
-    <header class="flex justify-between items-center p-4 border-b-2 border-[#2D2D2D] bg-black z-20">
+    <audio id="tactical-radio" preload="none"></audio>
+
+    <div id="sos-overlay" class="fixed inset-0 z-[200] sos-strobe flex flex-col items-center justify-center text-white hidden backdrop-blur-sm">
+        <svg class="w-32 h-32 mb-6 animate-pulse text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+        <h1 class="text-5xl font-bold tracking-widest text-glow-red mb-2 text-center text-red-500">EMERGENCY</h1>
+        <h2 class="text-2xl font-bold tracking-widest mb-8 text-center">DISTRESS BEACON ACTIVE</h2>
+        <div class="glass-panel bg-black/80 p-6 mb-10 w-11/12 max-w-md border-red-500 shadow-[0_0_30px_rgba(255,0,0,0.5)]">
+            <p class="text-center font-mono text-sm text-red-400 mb-4 border-b border-red-500/30 pb-2">BROADCASTING LOCATIONAL DATA</p>
+            <p class="text-center font-mono text-xl text-white mb-2" id="sos-coords">LAT: -- | LON: --</p>
+            <div class="bg-red-900/30 border border-red-500/50 p-3 rounded mt-4">
+                <p class="text-center text-xs text-red-300 mb-1">PHYSICAL ADDRESS PING:</p>
+                <p class="text-center font-mono text-sm text-white text-glow-red" id="sos-address">> ACQUIRING SATELLITE GEOCODE...</p>
+            </div>
+            <p class="text-center font-mono text-xs text-red-400 mt-6 animate-pulse">> TRANSMITTING ON ALL FREQUENCIES...</p>
+        </div>
+        <button onclick="toggleSOS()" class="px-10 py-4 bg-black border-2 border-red-500 text-red-500 font-bold text-xl rounded-full hover:bg-red-500 hover:text-white hover:shadow-[0_0_20px_red] transition-all">ABORT BROADCAST</button>
+    </div>
+
+    <header class="flex justify-between items-center p-4 border-b border-[#FFB000]/20 bg-black/80 backdrop-blur z-20 shadow-[0_4px_20px_rgba(0,0,0,0.8)]">
         <div>
-            <h1 class="text-xl font-bold tracking-widest">AEGIS <span class="text-sm font-normal text-[#2D2D2D]">[LIVE]</span></h1>
-            <p class="text-sm" id="local-time">00:00:00 LOCAL</p>
+            <h1 class="text-xl font-bold tracking-widest text-glow-amber flex items-center gap-2">
+                AEGIS <span class="text-[10px] font-normal text-[#00FF41]/80 border border-[#00FF41]/30 px-1 rounded bg-[#00FF41]/10">v6.0 ONLINE</span>
+            </h1>
+            <p class="text-[10px] mt-1 text-[#FFB000]/80" id="local-time">00:00:00 LOCAL</p>
         </div>
         <div class="flex flex-col items-end">
             <div class="flex items-center gap-2 text-[#00FF41]">
-                <div class="w-3 h-3 bg-[#00FF41] rounded-full animate-gps-pulse" id="gps-status-dot"></div>
-                <span class="text-sm font-bold" id="gps-status-text">GPS: WAIT</span>
+                <div class="w-2 h-2 bg-[#00FF41] rounded-full animate-gps-pulse" id="gps-status-dot"></div>
+                <span class="text-[10px] font-bold text-glow-green" id="gps-status-text">GPS: ACQUIRING</span>
             </div>
-            <span class="text-xs text-[#2D2D2D]">SYS: ACTIVE</span>
+            <span class="text-[9px] text-[#00FF41]/60 mt-1">UPLINK: SECURE</span>
         </div>
     </header>
 
-    <main class="flex-1 overflow-y-auto overflow-x-hidden relative bg-black">
+    <main class="flex-1 overflow-y-auto overflow-x-hidden relative bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-gray-900 via-black to-black">
         
-        <div id="tab-dash" class="p-6 space-y-6 flex flex-col h-full justify-between tab-hidden">
-            <div class="space-y-6">
-                <div class="border-2 border-[#FFB000] p-4 relative bg-[#0a0a0a]">
-                    <div class="absolute -top-3 left-2 bg-black px-2 text-sm">LIVE_TELEMETRY</div>
-                    <p class="text-2xl mt-2 tracking-wider" id="lat-display">LAT: ACQUIRING...</p>
-                    <p class="text-2xl tracking-wider" id="lon-display">LON: ACQUIRING...</p>
-                    <p class="text-sm mt-4 text-[#2D2D2D]" id="acc-display">ACCURACY: --</p>
+        <div id="tab-dash" class="p-4 space-y-4 flex flex-col h-full tab-hidden">
+            <div class="grid grid-cols-2 gap-4 fade-in-up" style="animation-delay: 0.1s;">
+                <div class="glass-panel p-4 flex flex-col items-center justify-center relative overflow-hidden h-40">
+                    <div class="absolute inset-0 opacity-20">
+                        <div class="w-full h-full border-2 border-[#FFB000] rounded-full scale-150 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></div>
+                        <div class="w-full h-[1px] bg-[#FFB000] absolute top-1/2"></div>
+                        <div class="h-full w-[1px] bg-[#FFB000] absolute left-1/2"></div>
+                    </div>
+                    <div class="w-24 h-24 border border-[#00FF41] rounded-full relative">
+                        <div class="absolute inset-0 bg-gradient-to-t from-[#00FF41]/20 to-transparent rounded-full animate-radar-sweep" style="clip-path: polygon(50% 50%, 0% 0%, 100% 0%);"></div>
+                        <div class="absolute top-1/2 left-1/2 w-1.5 h-1.5 bg-white rounded-full -translate-x-1/2 -translate-y-1/2 shadow-[0_0_10px_white]"></div>
+                    </div>
+                    <p class="text-[10px] mt-2 text-[#00FF41]">LOCAL SCAN ACTIVE</p>
                 </div>
-                <div class="border-2 border-[#FFB000] p-4 relative bg-[#0a0a0a]">
-                    <div class="absolute -top-3 left-2 bg-black px-2 text-sm">ENVIRONMENT_SENSOR</div>
-                    <div class="mt-2 space-y-4">
-                        <div class="flex justify-between items-center border-b border-[#2D2D2D] pb-2">
-                            <span>RAD LEVEL</span><span class="text-[#00FF41] font-bold">0.12 μSv/h (NORM)</span>
-                        </div>
-                        <div class="flex justify-between items-center border-b border-[#2D2D2D] pb-2">
-                            <span>AIR QUAL</span><span class="text-[#FFB000] font-bold">AQI 85 (MODERATE)</span>
-                        </div>
+
+                <div class="glass-panel p-4 flex flex-col justify-center space-y-2">
+                    <div class="flex justify-between items-end border-b border-[#FFB000]/20 pb-1">
+                        <span class="text-xs text-[#FFB000]/60">RAD LEVEL</span><span class="text-sm text-glow-green text-[#00FF41]">0.12 μSv/h</span>
+                    </div>
+                    <div class="flex justify-between items-end border-b border-[#FFB000]/20 pb-1">
+                        <span class="text-xs text-[#FFB000]/60">AIR QUAL</span><span class="text-sm text-[#FFB000]">AQI 45</span>
+                    </div>
+                    <div class="flex justify-between items-end">
+                        <span class="text-xs text-[#FFB000]/60">BAROMETER</span><span class="text-sm text-[#FFB000]">1012 hPa</span>
                     </div>
                 </div>
             </div>
-            <button class="w-full py-8 border-4 border-[#FF1100] text-[#FF1100] text-2xl font-bold uppercase tracking-widest active:bg-[#FF1100] active:text-black transition-colors">
-                SOS BEACON
+
+            <div class="glass-panel p-5 fade-in-up relative overflow-hidden" style="animation-delay: 0.2s;">
+                <h3 class="text-xs text-[#FFB000]/60 mb-2 border-b border-[#FFB000]/20 pb-1">LIVE TELEMETRY</h3>
+                <p class="text-2xl tracking-widest text-white mb-1" id="lat-display">LAT: ACQUIRING...</p>
+                <p class="text-2xl tracking-widest text-white mb-3" id="lon-display">LON: ACQUIRING...</p>
+                <div class="bg-black/40 p-2 rounded mb-3 border border-[#FFB000]/20">
+                    <p class="text-xs text-[#FFB000]/60 mb-1">CURRENT ADDRESS PING:</p>
+                    <p class="text-sm text-white truncate" id="dash-address">> AWAITING GEOCODE...</p>
+                </div>
+                <div class="flex justify-between text-xs text-[#00FF41]">
+                    <span id="acc-display">ACCURACY: --</span><span>SAT LOCK: 8</span>
+                </div>
+            </div>
+            <div class="flex-1"></div>
+            <button onclick="toggleSOS()" class="glass-panel fade-in-up w-full py-6 border border-red-500/50 bg-red-900/20 text-red-500 text-xl font-bold uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all shadow-[0_0_20px_rgba(255,0,0,0.2)] rounded-xl flex items-center justify-center gap-3" style="animation-delay: 0.3s;">
+                <div class="w-4 h-4 rounded-full bg-red-500 animate-pulse shadow-[0_0_10px_red]"></div>ACTIVATE SOS BEACON
             </button>
         </div>
 
-        <div id="tab-tactical" class="h-full flex flex-col relative">
-            <div class="flex-1 relative w-full border-b-2 border-[#FFB000]">
+        <div id="tab-tactical" class="h-full flex flex-col relative tab-hidden fade-in-up">
+            <div class="flex-1 relative w-full border-b border-[#FFB000]/30 overflow-hidden rounded-b-xl">
                 <div id="map-container" class="absolute inset-0 bg-[#0a0a0a]"></div>
-                <div id="map-tint" class="absolute inset-0 bg-[#FFB000] map-amber-tint opacity-30"></div>
-                <div id="map-crosshair-h" class="absolute top-1/2 left-0 w-full h-[1px] bg-[#FFB000] opacity-50 pointer-events-none z-10"></div>
-                <div id="map-crosshair-v" class="absolute left-1/2 top-0 w-[1px] h-full bg-[#FFB000] opacity-50 pointer-events-none z-10"></div>
+                <div id="map-tint" class="absolute inset-0 bg-[#FFB000] map-amber-tint opacity-20"></div>
+                <div id="map-crosshair-h" class="absolute top-1/2 left-0 w-full h-[1px] bg-[#FFB000] opacity-40 pointer-events-none z-10"></div>
+                <div id="map-crosshair-v" class="absolute left-1/2 top-0 w-[1px] h-full bg-[#FFB000] opacity-40 pointer-events-none z-10"></div>
                 
-                <div class="absolute top-4 left-4 right-4 z-20 space-y-2">
-                    <button id="btn-find-hospital" class="w-full bg-black/80 backdrop-blur border-2 border-[#FF1100] text-[#FF1100] font-bold py-3 px-4 flex justify-between items-center active:bg-[#FF1100] active:text-black transition-all">
-                        <span>[EMERGENCY] LOCATE TRAUMA CENTER</span>
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                <div class="absolute top-4 left-4 right-4 z-20 space-y-3">
+                    <button id="btn-find-hospital" class="w-full glass-panel border border-red-500/60 bg-black/70 text-red-400 font-bold py-3 px-4 flex justify-between items-center hover:bg-red-900/50 hover:text-red-300 transition-all rounded-lg shadow-[0_0_15px_rgba(255,0,0,0.2)]">
+                        <span class="tracking-wide text-sm">[EMERGENCY] LOCATE TRAUMA CENTER</span>
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>
                     </button>
-                    <button id="btn-toggle-3d" class="w-full bg-black/80 backdrop-blur border-2 border-[#00FF41] text-[#00FF41] font-bold py-2 px-4 flex justify-between items-center active:bg-[#00FF41] active:text-black transition-all">
-                        <span id="toggle-3d-text">MODE: TACTICAL 2D</span>
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    </button>
+                    <div class="flex gap-2">
+                        <button id="btn-recenter" class="glass-panel border border-[#00FF41]/40 bg-black/70 text-[#00FF41] font-bold py-2 px-3 hover:bg-[#00FF41]/20 transition-all rounded-lg flex items-center justify-center">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        </button>
+                        <button id="btn-toggle-3d" class="flex-1 glass-panel border border-[#FFB000]/40 bg-black/70 text-[#FFB000] font-bold py-2 px-4 flex justify-between items-center hover:bg-[#FFB000]/20 transition-all rounded-lg">
+                            <span id="toggle-3d-text" class="text-sm tracking-wide">MODE: TACTICAL 2D</span>
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
             
-            <div class="h-48 p-4 overflow-y-auto bg-black z-10">
-                <h2 class="text-lg mb-2 border-b-2 border-[#2D2D2D] pb-1">WAYPOINTS & ROUTING</h2>
-                <div id="routing-status" class="text-sm text-[#2D2D2D] mb-2">> STANDBY FOR DIRECTIVES...</div>
-                <div class="border border-[#2D2D2D] p-2 mb-2 bg-[#111]">
+            <div class="h-40 p-4 overflow-y-auto bg-black/90 backdrop-blur z-10 border-t border-[#FFB000]/20">
+                <div id="routing-status" class="text-xs text-[#00FF41] mb-2 font-bold tracking-widest">> RADAR ONLINE. AWAITING DIRECTIVES...</div>
+                <div class="glass-panel p-2 mb-2 bg-[#0a0a0a]">
                     <div class="flex justify-between items-center">
-                        <span class="font-bold text-sm text-[#00FF41]">[USER LOC] ACTIVE PING</span>
-                        <span class="text-xs" id="map-coord-display">--</span>
+                        <span class="font-bold text-xs text-[#00FF41] flex items-center gap-2"><span class="w-2 h-2 bg-[#00FF41] rounded-full inline-block animate-pulse shadow-[0_0_5px_#00FF41]"></span> USER PING</span>
+                        <span class="text-[10px] text-white/70" id="map-coord-display">--</span>
                     </div>
                 </div>
-                <div id="hospital-card" class="border border-[#FF1100] p-2 mb-2 bg-[#111] hidden">
+                <div id="hospital-card" class="glass-panel border-red-500/50 p-3 mb-2 bg-red-900/10 hidden fade-in-up">
+                    <div class="flex justify-between items-center border-b border-red-500/30 pb-2 mb-2">
+                        <span class="font-bold text-xs text-red-400 truncate pr-2" id="hospital-name">TRAUMA CENTER</span>
+                    </div>
                     <div class="flex justify-between items-center">
-                        <span class="font-bold text-sm text-[#FF1100]" id="hospital-name">[MEDICAL] TRAUMA CENTER</span>
-                        <span class="text-xs text-[#FFB000]" id="hospital-dist">CALCULATING...</span>
+                        <span class="text-xs text-red-300" id="hospital-dist">DIST: --</span><span class="text-xs text-red-300 font-bold" id="hospital-eta">ETA: --</span>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div id="tab-manual" class="p-6 h-full flex flex-col tab-hidden">
-            <div id="manual-list" class="flex-1 overflow-y-auto pb-6">
-                <h2 class="text-2xl mb-4 font-bold border-b-2 border-[#FFB000] pb-2">FIELD MANUAL</h2>
-                <div class="space-y-6" id="protocol-menu"></div>
+        <div id="tab-radio" class="p-4 h-full flex flex-col tab-hidden fade-in-up">
+            <h2 class="text-xl mb-4 font-bold text-white tracking-widest flex items-center gap-2 border-b border-[#FFB000]/20 pb-2">
+                <svg class="w-5 h-5 text-[#FFB000]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"></path></svg>
+                S.D.R. COMMS UPLINK
+            </h2>
+            <div class="glass-panel p-6 flex-1 flex flex-col items-center justify-center relative overflow-hidden bg-[#050505] border-[#FFB000]/50 shadow-[0_0_30px_rgba(255,176,0,0.1)]">
+                <div class="absolute top-0 left-0 w-full h-6 bg-[#FFB000]/10 flex items-center px-3 justify-between border-b border-[#FFB000]/20">
+                    <span class="text-[10px] text-[#FFB000]/80">FREQ SCANNER</span><span class="text-[10px] text-[#00FF41]" id="radio-status">STANDBY</span>
+                </div>
+                <div class="w-full bg-black border-2 border-[#2D2D2D] rounded-lg p-4 mt-4 flex flex-col items-center shadow-inner relative">
+                    <div class="absolute top-2 left-2 flex gap-1"><span class="w-2 h-2 rounded-full bg-red-500/20" id="rec-light"></span></div>
+                    <h3 class="text-2xl font-bold text-glow-amber text-white text-center w-full truncate px-4 my-4" id="station-name">NO SIGNAL</h3>
+                    <p class="text-xs text-[#00FF41] mb-2 text-center truncate w-full" id="station-tags">--</p>
+                    <div class="flex items-end justify-center gap-1 h-12 w-full mt-4 border-t border-[#2D2D2D] pt-4" id="visualizer"></div>
+                </div>
+                <div class="flex gap-4 mt-8 w-full">
+                    <button id="btn-prev-station" class="flex-1 py-4 glass-panel border-[#FFB000]/40 text-[#FFB000] hover:bg-[#FFB000]/20 flex justify-center active:scale-95 transition-all"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg></button>
+                    <button id="btn-play-radio" class="flex-1 py-4 glass-panel border-[#00FF41]/50 bg-[#00FF41]/10 text-[#00FF41] hover:bg-[#00FF41]/30 flex justify-center active:scale-95 transition-all shadow-[0_0_15px_rgba(0,255,65,0.2)]"><svg class="w-8 h-8" id="play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+                    <button id="btn-next-station" class="flex-1 py-4 glass-panel border-[#FFB000]/40 text-[#FFB000] hover:bg-[#FFB000]/20 flex justify-center active:scale-95 transition-all"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg></button>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab-manual" class="p-4 h-full flex flex-col tab-hidden">
+            <div id="manual-list" class="flex-1 overflow-y-auto pb-6 pr-2 fade-in-up">
+                <h2 class="text-xl mb-4 font-bold text-white tracking-widest flex items-center gap-2 border-b border-[#FFB000]/20 pb-2">
+                    <svg class="w-5 h-5 text-[#FFB000]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+                    FIELD MANUAL ARCHIVE
+                </h2>
+                <div class="space-y-4 mt-4" id="protocol-menu"></div>
+            </div>
+            <div id="manual-viewer" class="hidden flex-1 flex-col h-full fade-in-up">
+                <div class="flex justify-between items-center mb-4 border-b border-[#FFB000]/30 pb-3">
+                    <h2 id="viewer-title" class="text-lg font-bold text-white text-glow-amber truncate pr-2">PROTOCOL</h2>
+                    <button onclick="exitProtocol()" class="text-red-400 border border-red-500/50 hover:bg-red-500/20 px-3 py-1 rounded text-xs transition-colors">ABORT</button>
+                </div>
+                <div id="step-container" class="flex-1 overflow-y-auto space-y-4 pb-20 pr-2"></div>
+                <div class="pt-4 border-t border-[#FFB000]/20 mt-auto">
+                    <button id="next-step-btn" class="w-full py-4 glass-panel bg-[#FFB000]/20 text-[#FFB000] font-bold tracking-widest hover:bg-[#FFB000] hover:text-black transition-all rounded-xl hidden">PROCEED</button>
+                    <button id="complete-btn" onclick="exitProtocol()" class="w-full py-4 glass-panel border-[#00FF41]/50 bg-[#00FF41]/20 text-[#00FF41] font-bold tracking-widest hover:bg-[#00FF41] hover:text-black transition-all rounded-xl hidden">COMPLETE</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab-train" class="p-4 h-full flex flex-col tab-hidden">
+            <div id="lesson-list" class="flex-1 overflow-y-auto pb-6 pr-2 fade-in-up">
+                <h2 class="text-xl mb-4 font-bold text-white tracking-widest flex items-center gap-2 border-b border-[#00FF41]/20 pb-2">
+                    <svg class="w-5 h-5 text-[#00FF41]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"></path></svg>
+                    TRAINING MODULES
+                </h2>
+                <p class="text-[10px] text-[#00FF41]/60 mb-4">> SELECT MODULE TO INITIATE DATA STREAM...</p>
+                <div class="space-y-4 mt-2" id="lesson-menu"></div>
+            </div>
+            
+            <div id="lesson-viewer" class="hidden flex-1 flex-col h-full fade-in-up">
+                <div class="flex justify-between items-center mb-4 border-b border-[#00FF41]/30 pb-3">
+                    <h2 id="lesson-title" class="text-lg font-bold text-white text-glow-green truncate pr-2">MODULE</h2>
+                    <button onclick="exitLesson()" class="text-red-400 border border-red-500/50 hover:bg-red-500/20 px-3 py-1 rounded text-xs transition-colors">CLOSE</button>
+                </div>
+                
+                <div class="flex-1 glass-panel border-[#00FF41]/30 bg-[#000000] p-4 overflow-y-auto relative">
+                    <p id="lesson-content" class="text-[#00FF41] text-sm font-mono whitespace-pre-wrap leading-relaxed typing-cursor"></p>
+                </div>
+                
+                <div class="pt-4 border-t border-[#00FF41]/20 mt-4">
+                    <button id="lesson-complete-btn" onclick="markLessonComplete()" class="w-full py-4 glass-panel border-[#00FF41]/50 bg-[#00FF41]/20 text-[#00FF41] font-bold tracking-widest hover:bg-[#00FF41] hover:text-black transition-all rounded-xl disabled:opacity-50 disabled:cursor-not-allowed">
+                        MARK MODULE SECURED
+                    </button>
+                </div>
             </div>
         </div>
     </main>
 
-    <nav class="flex border-t-2 border-[#2D2D2D] bg-black z-20">
-        <button onclick="switchTab('dash')" id="nav-dash" class="nav-btn flex-1 py-5 text-center font-bold text-lg border-r-2 border-[#2D2D2D] bg-black text-[#FFB000]">DASH</button>
-        <button onclick="switchTab('tactical')" id="nav-tactical" class="nav-btn flex-1 py-5 text-center font-bold text-lg border-r-2 border-[#2D2D2D] bg-[#FFB000] text-black">MAP</button>
-        <button onclick="switchTab('manual')" id="nav-manual" class="nav-btn flex-1 py-5 text-center font-bold text-lg bg-black text-[#FFB000]">MANUAL</button>
+    <nav class="flex bg-black/95 backdrop-blur z-20 pb-safe pt-2 border-t border-[#FFB000]/20 shadow-[0_-4px_20px_rgba(0,0,0,0.8)] justify-around">
+        <button onclick="switchTab('dash')" id="nav-dash" class="nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#FFB000] bg-white/5 border-t-2 border-[#FFB000]">DASH</button>
+        <button onclick="switchTab('tactical')" id="nav-tactical" class="nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#FFB000]/50 border-t-2 border-transparent hover:text-[#FFB000]/80">MAP</button>
+        <button onclick="switchTab('radio')" id="nav-radio" class="nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#FFB000]/50 border-t-2 border-transparent hover:text-[#FFB000]/80">RADIO</button>
+        <button onclick="switchTab('manual')" id="nav-manual" class="nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#FFB000]/50 border-t-2 border-transparent hover:text-[#FFB000]/80">MANUAL</button>
+        <button onclick="switchTab('train')" id="nav-train" class="nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#00FF41]/50 border-t-2 border-transparent hover:text-[#00FF41]/80">TRAIN</button>
     </nav>
 
     <script>
-        // --- 1. GLOBALS & CLOCK ---
-        let currentLat = null;
-        let currentLng = null;
-        let activeRouteGeojson = null; // Store route so it survives map style changes
-        let is3DMode = false;
+        // --- GLOBALS ---
+        const MAPBOX_TOKEN = 'pk.eyJ1IjoiYXNoYXJraW51c2VyIiwiYSI6ImNtbTgxeWV1MzB6Z3YycHE1eG4yY3lzOWcifQ.BArXEOWfrbAw45Bezu_8Ng';
+        let currentLat = null, currentLng = null, currentAddress = null;
+        let activeRouteGeojson = null, is3DMode = false, sosActive = false;
+        let map, userMarker, hospitalMarker = null;
+        
+        setInterval(() => { document.getElementById('local-time').innerText = new Date().toLocaleTimeString('en-US', { hour12: false }) + ' LOCAL'; }, 1000);
 
-        setInterval(() => {
-            document.getElementById('local-time').innerText = new Date().toLocaleTimeString('en-US', { hour12: false }) + ' LOCAL';
-        }, 1000);
+        function getHaversineDistance(lat1, lon1, lat2, lon2) {
+            const R = 3958.8; const dLat = (lat2 - lat1) * Math.PI / 180; const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+            return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+        }
 
-        // --- 2. TAB LOGIC ---
-        const tabs = ['dash', 'tactical', 'manual'];
+        // --- UI TABS ---
         function switchTab(targetTab) {
-            tabs.forEach(tab => {
-                document.getElementById(`tab-${tab}`).classList.toggle('tab-hidden', tab !== targetTab);
-                const btn = document.getElementById(`nav-${tab}`);
+            ['dash', 'tactical', 'radio', 'manual', 'train'].forEach(tab => {
+                const el = document.getElementById(`tab-${tab}`); const btn = document.getElementById(`nav-${tab}`);
                 if (tab === targetTab) {
-                    btn.className = "nav-btn flex-1 py-5 text-center font-bold text-lg border-r-2 last:border-r-0 border-[#2D2D2D] bg-[#FFB000] text-black";
+                    el.classList.remove('tab-hidden'); el.style.animation = 'none'; el.offsetHeight; el.style.animation = null; 
+                    
+                    if(tab === 'train') {
+                        btn.className = "nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#00FF41] bg-white/5 border-t-2 border-[#00FF41]";
+                    } else {
+                        btn.className = "nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#FFB000] bg-white/5 border-t-2 border-[#FFB000]";
+                    }
                 } else {
-                    btn.className = "nav-btn flex-1 py-5 text-center font-bold text-lg border-r-2 last:border-r-0 border-[#2D2D2D] bg-black text-[#FFB000]";
+                    el.classList.add('tab-hidden');
+                    if(tab === 'train') btn.className = "nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#00FF41]/50 border-t-2 border-transparent hover:text-[#00FF41]/80";
+                    else btn.className = "nav-btn flex-1 py-3 px-1 text-center text-[9px] sm:text-[10px] font-bold tracking-widest transition-all text-[#FFB000]/50 border-t-2 border-transparent hover:text-[#FFB000]/80";
                 }
             });
             if (targetTab === 'tactical' && map) setTimeout(() => map.resize(), 100);
+            if (targetTab === 'radio' && stations.length === 0) fetchRadioStations();
         }
 
-        // --- 3. MAPBOX & GPS LOGIC ---
-        const MAPBOX_TOKEN = 'pk.eyJ1IjoiYXNoYXJraW51c2VyIiwiYSI6ImNtbTgxeWV1MzB6Z3YycHE1eG4yY3lzOWcifQ.BArXEOWfrbAw45Bezu_8Ng';
+        function toggleSOS() {
+            sosActive = !sosActive; const overlay = document.getElementById('sos-overlay');
+            if (sosActive) { overlay.classList.remove('hidden'); document.getElementById('sos-coords').innerText = currentLat ? `LAT: ${currentLat.toFixed(4)} | LON: ${currentLng.toFixed(4)}` : "ACQUIRING GPS LOCK..."; document.getElementById('sos-address').innerText = currentAddress ? `> ${currentAddress.toUpperCase()}` : "> ACQUIRING SATELLITE GEOCODE..."; } 
+            else { overlay.classList.add('hidden'); }
+        }
+
+        // --- MAPBOX & GPS ---
         mapboxgl.accessToken = MAPBOX_TOKEN;
-        
-        let map;
-        let userMarker;
-        let hospitalMarker = null;
+        map = new mapboxgl.Map({ container: 'map-container', style: 'mapbox://styles/mapbox/dark-v11', center: [-98.5, 39.8], zoom: 3, attributionControl: false, pitch: 0 });
+        const userMarkerEl = document.createElement('div'); userMarkerEl.className = 'w-5 h-5 bg-[#00FF41] rounded-full shadow-[0_0_20px_#00FF41] border-2 border-black flex items-center justify-center'; userMarkerEl.innerHTML = '<div class="w-1.5 h-1.5 bg-white rounded-full"></div>';
+        userMarker = new mapboxgl.Marker(userMarkerEl).setLngLat([-98.5, 39.8]).addTo(map);
 
-        // Init Map
-        map = new mapboxgl.Map({
-            container: 'map-container',
-            style: 'mapbox://styles/mapbox/dark-v11', // Default tactical
-            center: [-98.5795, 39.8283],
-            zoom: 3,
-            attributionControl: false,
-            pitch: 0
-        });
+        async function fetchAddress(lng, lat) { try { const res = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${MAPBOX_TOKEN}`); const data = await res.json(); if (data.features && data.features.length > 0) return data.features[0].place_name; return "UNMAPPED TERRITORY"; } catch (e) { return "GEOCODE UPLINK FAILED"; } }
 
-        // Add User Marker
-        const userMarkerEl = document.createElement('div');
-        userMarkerEl.className = 'w-4 h-4 bg-[#00FF41] rounded-full shadow-[0_0_15px_#00FF41] border-2 border-black';
-        userMarker = new mapboxgl.Marker(userMarkerEl).setLngLat([-98.5795, 39.8283]).addTo(map);
-
-        // Geolocation
         if ("geolocation" in navigator) {
             navigator.geolocation.watchPosition((position) => {
-                currentLat = position.coords.latitude;
-                currentLng = position.coords.longitude;
-                const acc = position.coords.accuracy;
-
-                document.getElementById('gps-status-text').innerText = "GPS: LOCK";
-                document.getElementById('gps-status-dot').style.backgroundColor = "#00FF41";
-                document.getElementById('lat-display').innerText = `LAT: ${currentLat.toFixed(5)}°`;
-                document.getElementById('lon-display').innerText = `LON: ${currentLng.toFixed(5)}°`;
-                document.getElementById('acc-display').innerText = `ACCURACY: ±${Math.round(acc)}m`;
-                document.getElementById('map-coord-display').innerText = `${currentLat.toFixed(3)}, ${currentLng.toFixed(3)}`;
-
-                // Only fly if we are just opening it or haven't found a hospital yet
-                if (!activeRouteGeojson) {
-                    map.flyTo({ center: [currentLng, currentLat], zoom: 14, speed: 0.8 });
-                }
-                userMarker.setLngLat([currentLng, currentLat]);
-            }, (error) => {
-                document.getElementById('gps-status-text').innerText = "GPS: ERROR";
-                document.getElementById('gps-status-text').style.color = "#FF1100";
-                document.getElementById('gps-status-dot').style.backgroundColor = "#FF1100";
-            }, { enableHighAccuracy: true });
+                const newLat = position.coords.latitude, newLng = position.coords.longitude, acc = position.coords.accuracy;
+                document.getElementById('gps-status-text').innerText = "GPS: LOCKED"; document.getElementById('gps-status-dot').style.backgroundColor = "#00FF41";
+                document.getElementById('lat-display').innerText = `LAT: ${newLat.toFixed(5)}°`; document.getElementById('lon-display').innerText = `LON: ${newLng.toFixed(5)}°`;
+                document.getElementById('acc-display').innerText = `ACCURACY: ±${Math.round(acc)}m`; document.getElementById('map-coord-display').innerText = `${newLat.toFixed(4)}, ${newLng.toFixed(4)}`;
+                if (!currentLat || Math.abs(currentLat - newLat) > 0.001) { fetchAddress(newLng, newLat).then(addr => { currentAddress = addr; document.getElementById('dash-address').innerText = `> ${addr}`; if (sosActive) document.getElementById('sos-address').innerText = `> ${addr.toUpperCase()}`; }); }
+                currentLat = newLat; currentLng = newLng; userMarker.setLngLat([currentLng, currentLat]);
+                if (sosActive) document.getElementById('sos-coords').innerText = `LAT: ${currentLat.toFixed(4)} | LON: ${currentLng.toFixed(4)}`;
+                if (!activeRouteGeojson && map.getZoom() < 10) map.flyTo({ center: [currentLng, currentLat], zoom: 14.5, speed: 1.2 });
+            }, (error) => { document.getElementById('gps-status-text').innerText = "GPS: ERROR"; document.getElementById('gps-status-text').className = "text-[10px] font-bold text-glow-red text-red-500"; document.getElementById('gps-status-dot').style.backgroundColor = "#FF1100"; }, { enableHighAccuracy: true });
         }
 
-        // Helper to draw route on map
-        function renderRouteLayer() {
-            if (!activeRouteGeojson) return;
-            if (map.getSource('route')) {
-                map.getSource('route').setData(activeRouteGeojson);
-            } else {
-                map.addLayer({
-                    id: 'route',
-                    type: 'line',
-                    source: { type: 'geojson', data: activeRouteGeojson },
-                    layout: { 'line-join': 'round', 'line-cap': 'round' },
-                    paint: {
-                        'line-color': '#FF1100',
-                        'line-width': is3DMode ? 8 : 5, // Thicker in 3D
-                        'line-dasharray': [0, 2]
-                    }
-                });
-            }
-        }
-
-        // Map Style Load Event (Fires initially and whenever style changes)
-        map.on('style.load', () => {
-            renderRouteLayer();
-            
-            // If in 3D mode, add terrain and buildings
-            if (is3DMode) {
-                map.addSource('mapbox-dem', {
-                    'type': 'raster-dem',
-                    'url': 'mapbox://mapbox.mapbox-terrain-dem-v1',
-                    'tileSize': 512,
-                    'maxzoom': 14
-                });
-                map.setTerrain({ 'source': 'mapbox-dem', 'exaggeration': 1.5 });
-
-                map.addLayer({
-                    'id': '3d-buildings',
-                    'source': 'composite',
-                    'source-layer': 'building',
-                    'filter': ['==', 'extrude', 'true'],
-                    'type': 'fill-extrusion',
-                    'minzoom': 15,
-                    'paint': {
-                        'fill-extrusion-color': '#aaa',
-                        'fill-extrusion-height': ['get', 'height'],
-                        'fill-extrusion-base': ['get', 'min_height'],
-                        'fill-extrusion-opacity': 0.8
-                    }
-                });
-            }
-        });
-
-        // --- 4. 3D & COLOR TOGGLE LOGIC ---
+        document.getElementById('btn-recenter').addEventListener('click', () => { if(currentLat && currentLng) map.flyTo({ center: [currentLng, currentLat], zoom: 15, speed: 1.2 }); });
         document.getElementById('btn-toggle-3d').addEventListener('click', () => {
             is3DMode = !is3DMode;
-            
-            if (is3DMode) {
-                document.getElementById('toggle-3d-text').innerText = "MODE: SATELLITE 3D";
-                document.getElementById('map-tint').style.opacity = "0"; // Remove amber tint
-                document.getElementById('map-crosshair-h').style.display = "none";
-                document.getElementById('map-crosshair-v').style.display = "none";
-                
-                // Switch to Satellite Color Style
-                map.setStyle('mapbox://styles/mapbox/satellite-streets-v12');
-                map.easeTo({ pitch: 60, bearing: 30, duration: 1500 });
-            } else {
-                document.getElementById('toggle-3d-text').innerText = "MODE: TACTICAL 2D";
-                document.getElementById('map-tint').style.opacity = "0.3"; // Restore amber tint
-                document.getElementById('map-crosshair-h').style.display = "block";
-                document.getElementById('map-crosshair-v').style.display = "block";
-                
-                // Switch back to Tactical Dark Style
-                map.setStyle('mapbox://styles/mapbox/dark-v11');
-                map.easeTo({ pitch: 0, bearing: 0, duration: 1500 });
-            }
+            if (is3DMode) { document.getElementById('toggle-3d-text').innerText = "MODE: 3D"; document.getElementById('map-tint').style.opacity = "0"; map.setStyle('mapbox://styles/mapbox/satellite-streets-v12'); map.easeTo({ pitch: 60, bearing: 45, duration: 1500 }); } 
+            else { document.getElementById('toggle-3d-text').innerText = "MODE: 2D"; document.getElementById('map-tint').style.opacity = "0.2"; map.setStyle('mapbox://styles/mapbox/dark-v11'); map.easeTo({ pitch: 0, bearing: 0, duration: 1500 }); }
         });
 
+        function renderRouteLayer() {
+            if (!activeRouteGeojson) return;
+            if (map.getSource('route')) { map.getSource('route').setData(activeRouteGeojson); } 
+            else { map.addLayer({ id: 'route', type: 'line', source: { type: 'geojson', data: activeRouteGeojson }, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#FF1100', 'line-width': is3DMode ? 8 : 4, 'line-dasharray': [0, 2], 'line-opacity': 0.8 } }); }
+        }
+        map.on('style.load', () => { renderRouteLayer(); if (is3DMode) { map.addSource('mapbox-dem', { 'type': 'raster-dem', 'url': 'mapbox://mapbox.mapbox-terrain-dem-v1', 'tileSize': 512, 'maxzoom': 14 }); map.setTerrain({ 'source': 'mapbox-dem', 'exaggeration': 1.5 }); map.addLayer({ 'id': '3d-buildings', 'source': 'composite', 'source-layer': 'building', 'filter': ['==', 'extrude', 'true'], 'type': 'fill-extrusion', 'minzoom': 15, 'paint': { 'fill-extrusion-color': '#2a2a2a', 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': ['get', 'min_height'], 'fill-extrusion-opacity': 0.7 }}); } });
 
-        // --- 5. LIVE HOSPITAL SEARCH & ROUTING ---
         document.getElementById('btn-find-hospital').addEventListener('click', async () => {
-            if (!currentLat || !currentLng) {
-                alert("AWAITING GPS LOCK...");
-                return;
-            }
-
-            document.getElementById('routing-status').innerText = "> INITIATING MAPBOX RADAR SEARCH...";
-            document.getElementById('routing-status').classList.add('animate-pulse', 'text-[#FF1100]');
-
+            if (!currentLat || !currentLng) return alert("AWAITING GPS...");
+            const statusEl = document.getElementById('routing-status'); statusEl.innerText = "> INITIATING GLOBAL MEDICAL RADAR..."; statusEl.className = "text-xs mb-2 font-bold tracking-widest text-red-500 animate-pulse text-glow-red";
             try {
-                // 1. Search for nearest hospital using Geocoding API
-                const searchUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/hospital,urgent care,clinic.json?proximity=${currentLng},${currentLat}&limit=1&access_token=${MAPBOX_TOKEN}`;
-                const searchRes = await fetch(searchUrl);
-                const searchData = await searchRes.json();
+                let searchUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/hospital.json?proximity=${currentLng},${currentLat}&limit=10&access_token=${MAPBOX_TOKEN}`;
+                let res = await fetch(searchUrl); let data = await res.json();
+                if (!data.features || data.features.length === 0) { searchUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/hospital.json?limit=10&access_token=${MAPBOX_TOKEN}`; res = await fetch(searchUrl); data = await res.json(); }
+                if (!data.features || data.features.length === 0) { statusEl.innerText = "> CRITICAL ERROR: NO FACILITIES."; statusEl.classList.remove('animate-pulse'); return; }
 
-                if (!searchData.features || searchData.features.length === 0) {
-                    document.getElementById('routing-status').innerText = "> NO MEDICAL FACILITIES DETECTED IN RADIUS.";
-                    document.getElementById('routing-status').classList.remove('animate-pulse');
-                    return;
-                }
-
-                const hospital = searchData.features[0];
-                const hospLng = hospital.center[0];
-                const hospLat = hospital.center[1];
-                const hospName = hospital.text.toUpperCase();
-
-                // Update UI Name
-                document.getElementById('hospital-name').innerText = `[MEDICAL] ${hospName}`;
-
-                // Add Hospital Marker
+                let closest = null, minD = Infinity;
+                data.features.forEach(f => { const d = getHaversineDistance(currentLat, currentLng, f.center[1], f.center[0]); if (d < minD) { minD = d; closest = f; } });
+                const hLng = closest.center[0], hLat = closest.center[1], hName = closest.text.toUpperCase();
+                document.getElementById('hospital-name').innerText = `[MEDICAL] ${hName}`;
                 if (hospitalMarker) hospitalMarker.remove();
-                const hospEl = document.createElement('div');
-                hospEl.className = 'w-6 h-6 bg-[#FF1100] border-2 border-black flex items-center justify-center text-black font-bold text-[10px]';
-                hospEl.innerText = "H";
-                hospitalMarker = new mapboxgl.Marker(hospEl).setLngLat([hospLng, hospLat]).addTo(map);
+                const hEl = document.createElement('div'); hEl.className = 'w-8 h-8 bg-red-600 rounded-full border-2 border-white flex items-center justify-center text-white shadow-[0_0_20px_red]'; hEl.innerHTML = `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>`;
+                hospitalMarker = new mapboxgl.Marker(hEl).setLngLat([hLng, hLat]).addTo(map);
 
-                // 2. Fetch Route from Mapbox Directions API
-                document.getElementById('routing-status').innerText = `> TARGET LOCKED: ${hospName}. CALCULATING VECTOR...`;
-
-                const routeUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${currentLng},${currentLat};${hospLng},${hospLat}?steps=true&geometries=geojson&access_token=${MAPBOX_TOKEN}`;
-                const routeRes = await fetch(routeUrl);
-                const routeDataRaw = await routeRes.json();
-                
-                const routeData = routeDataRaw.routes[0];
-                const routeCoords = routeData.geometry.coordinates;
-
-                // Save globally so it survives map style changes
-                activeRouteGeojson = {
-                    type: 'Feature',
-                    properties: {},
-                    geometry: { type: 'LineString', coordinates: routeCoords }
-                };
-
-                // Draw line
-                renderRouteLayer();
-
-                // Update UI
-                document.getElementById('routing-status').innerText = `> ROUTE SECURED. PROCEED WITH CAUTION.`;
-                document.getElementById('routing-status').classList.remove('animate-pulse');
-                
-                const distanceKm = (routeData.distance / 1000).toFixed(2);
-                const durationMin = Math.round(routeData.duration / 60);
-                
-                document.getElementById('hospital-card').classList.remove('hidden');
-                document.getElementById('hospital-dist').innerText = `DIST: ${distanceKm}km | ETA: ${durationMin}m`;
-
-                // Fit camera bounds to show full route
-                const bounds = new mapboxgl.LngLatBounds([currentLng, currentLat], [currentLng, currentLat]);
-                routeCoords.forEach(coord => bounds.extend(coord));
-                map.fitBounds(bounds, { padding: {top: 150, bottom: 50, left: 50, right: 50}, pitch: is3DMode ? 60 : 0 });
-
-            } catch (err) {
-                console.error(err);
-                document.getElementById('routing-status').innerText = "> CONNECTION ERROR. RETRY INITIATIVE.";
-                document.getElementById('routing-status').classList.remove('animate-pulse');
-            }
+                const routeUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${currentLng},${currentLat};${hLng},${hLat}?steps=true&geometries=geojson&access_token=${MAPBOX_TOKEN}`;
+                const rRes = await fetch(routeUrl); const rDataRaw = await rRes.json();
+                if (rDataRaw.routes && rDataRaw.routes.length > 0) {
+                    const rData = rDataRaw.routes[0]; activeRouteGeojson = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: rData.geometry.coordinates } }; renderRouteLayer();
+                    statusEl.innerText = `> ROUTE SECURED. FOLLOW VECTOR.`; statusEl.className = "text-xs mb-2 font-bold tracking-widest text-[#00FF41] text-glow-green";
+                    document.getElementById('hospital-card').classList.remove('hidden'); document.getElementById('hospital-dist').innerText = `DIST: ${(rData.distance * 0.000621371).toFixed(1)} MI`; document.getElementById('hospital-eta').innerText = `ETA: ${Math.round(rData.duration / 60)} MIN`;
+                    const bounds = new mapboxgl.LngLatBounds([currentLng, currentLat], [currentLng, currentLat]); rData.geometry.coordinates.forEach(c => bounds.extend(c)); map.fitBounds(bounds, { padding: 40, pitch: is3DMode ? 60 : 0 });
+                } else { statusEl.innerText = "> NO DRIVING ROUTE."; statusEl.className = "text-xs mb-2 font-bold tracking-widest text-red-500 text-glow-red"; map.flyTo({ center: [hLng, hLat], zoom: 12 }); }
+            } catch (err) { statusEl.innerText = "> UPLINK FAILED."; statusEl.classList.remove('animate-pulse'); }
         });
+
+        // --- RADIO LOGIC ---
+        const audioEl = document.getElementById('tactical-radio'), playBtn = document.getElementById('btn-play-radio'), playIcon = document.getElementById('play-icon'), visualizer = document.getElementById('visualizer');
+        let stations = [], currentStationIndex = 0, isRadioPlaying = false;
+        for(let i=0; i<16; i++) { const bar = document.createElement('div'); bar.className = 'viz-bar paused'; bar.style.animationDelay = `${Math.random()}s`; visualizer.appendChild(bar); }
+
+        async function fetchRadioStations() {
+            try {
+                const res = await fetch('https://de1.api.radio-browser.info/json/stations/search?limit=25&countrycode=US&tags=news,talk&hidebroken=true&order=clickcount&reverse=true');
+                const data = await res.json(); stations = data.filter(s => s.url_resolved);
+                if(stations.length > 0) loadStation(0); else document.getElementById('station-name').innerText = "NO FREQUENCIES";
+            } catch(e) { document.getElementById('station-name').innerText = "UPLINK FAILED"; }
+        }
+        function loadStation(index) {
+            if(stations.length === 0) return; currentStationIndex = index; const station = stations[index];
+            document.getElementById('station-name').innerText = station.name.toUpperCase(); document.getElementById('station-tags').innerText = `[${station.tags.split(',').slice(0,2).join('] [').toUpperCase()}]`;
+            audioEl.src = station.url_resolved; if(isRadioPlaying) audioEl.play().catch(e => stopRadio());
+        }
+        function playRadio() {
+            if(stations.length===0) return; audioEl.play().then(() => { isRadioPlaying = true; playIcon.innerHTML = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`; document.getElementById('rec-light').classList.add('bg-red-500', 'shadow-[0_0_10px_red]'); document.getElementById('rec-light').classList.remove('bg-red-500/20'); document.querySelectorAll('.viz-bar').forEach(b => b.classList.remove('paused')); document.getElementById('radio-status').innerText = "STREAM SECURED"; }).catch(e => { document.getElementById('radio-status').innerText = "STREAM ERROR"; });
+        }
+        function stopRadio() { audioEl.pause(); isRadioPlaying = false; playIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`; document.getElementById('rec-light').classList.remove('bg-red-500', 'shadow-[0_0_10px_red]'); document.getElementById('rec-light').classList.add('bg-red-500/20'); document.querySelectorAll('.viz-bar').forEach(b => b.classList.add('paused')); document.getElementById('radio-status').innerText = "STANDBY"; }
+        playBtn.addEventListener('click', () => isRadioPlaying ? stopRadio() : playRadio());
+        document.getElementById('btn-next-station').addEventListener('click', () => { if(stations.length===0)return; let n = currentStationIndex + 1; if(n >= stations.length) n=0; loadStation(n); });
+        document.getElementById('btn-prev-station').addEventListener('click', () => { if(stations.length===0)return; let p = currentStationIndex - 1; if(p < 0) p = stations.length - 1; loadStation(p); });
+
+
+        // --- 4. MASSIVE FIELD MANUAL DATABASE (42 Protocols) ---
+        const protocolData = {
+            // MEDICAL (12)
+            "med_march": { title: "M.A.R.C.H. TRAUMA", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: MASSIVE HEMORRHAGE.\nApply direct body-weight pressure."}, {text: "STEP 2: TOURNIQUET.\nApply TQ 2-3 inches above wound. Twist until bleeding stops."}] },
+            "med_burns": { title: "SEVERE BURNS", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: REMOVE HEAT.\nExtinguish flames. Remove clothing UNLESS stuck."}, {text: "STEP 2: COOL BURN.\nFlush with cool water 15 mins. NO ICE."}] },
+            "med_splint": { title: "FRACTURE SPLINTING", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: IMMOBILIZE.\nDo not realign. Immobilize joint above and below."}, {text: "STEP 2: RIGID SUPPORT.\nTie sticks with belt. Do not cut circulation."}] },
+            "med_hypo": { title: "HYPOTHERMIA", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: SHELTER.\nMove to warm area. Remove wet clothing immediately."}, {text: "STEP 2: WARMING.\nApply warm dry compresses to neck, chest, and groin. DO NOT rub limbs."}] },
+            "med_hyper": { title: "HEAT STROKE", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: COOLING.\nMove to shade. Elevate feet. Apply cold water to skin."}, {text: "STEP 2: HYDRATION.\nSip water slowly if conscious. Fan the patient vigorously."}] },
+            "med_cpr": { title: "C.P.R. (NO PULSE)", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: COMPRESSIONS.\nCenter of chest. 2 inches deep. 100-120 beats per minute."}, {text: "STEP 2: CONTINUE.\nDo not stop until AED arrives or pulse returns."}] },
+            "med_chest": { title: "SUCKING CHEST WOUND", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: SEAL.\nCover wound with plastic or vented chest seal immediately to prevent lung collapse."}, {text: "STEP 2: POSITION.\nPlace patient on their injured side to help healthy lung inflate."}] },
+            "med_shock": { title: "TRAUMATIC SHOCK", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: POSITION.\nLay flat, elevate legs 12 inches (if no spine injury)."}, {text: "STEP 2: WARMTH.\nCover with blanket to prevent heat loss. Do not give food/water."}] },
+            "med_snake": { title: "VENOMOUS SNAKEBITE", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: CALM.\nKeep heart rate low. Remove jewelry near bite."}, {text: "STEP 2: IMMOBILIZE.\nKeep bite below heart level. DO NOT suck venom or use tourniquet."}] },
+            "med_choke": { title: "CHOKING (HEIMLICH)", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: POSITION.\nStand behind, make fist above navel."}, {text: "STEP 2: THRUST.\nQuick upward and inward thrusts until object dislodges."}] },
+            "med_ana": { title: "ANAPHYLAXIS", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: EPI-PEN.\nInject outer thigh. Hold 10 seconds."}, {text: "STEP 2: MONITOR.\nMassage area. Prepare for second dose if no improvement in 5 mins."}] },
+            "med_lacer": { title: "DEEP LACERATION", color: "text-red-400 border-red-500/30", category: "MEDICAL", steps: [{text: "STEP 1: CLEAN.\nFlush with clean water. Do not remove impaled objects."}, {text: "STEP 2: PACK.\nStuff gauze deeply into wound cavity and hold extreme pressure."}] },
+            
+            // SURVIVAL (10)
+            "surv_water": { title: "WATER PURIFICATION", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: FILTER.\nFilter cloudy water through cloth."}, {text: "STEP 2: BOIL.\nRolling boil for 1 full minute."}] },
+            "surv_fire": { title: "BATTERY FIRE", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: PREP.\nGather battery and foil wrapper."}, {text: "STEP 2: IGNITE.\nTouch foil ends to +/- terminals. Center will ignite tinder."}] },
+            "surv_nav": { title: "SOLAR NAV", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: SHADOW.\nMark stick shadow. Wait 15 mins. Mark new shadow."}, {text: "STEP 2: WEST-EAST.\nLine from mark 1 to mark 2 points West to East."}] },
+            "surv_trans": { title: "TRANSPIRATION BAG", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: BAG.\nTie clear plastic bag over leafy tree branch in direct sun."}, {text: "STEP 2: COLLECT.\nWater will condensate and pool at bottom. Tap before sunset."}] },
+            "surv_dead": { title: "DEADFALL TRAP", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: FIGURE 4.\nCarve 3 sticks into Figure-4 trigger trigger mechanism."}, {text: "STEP 2: WEIGHT.\nProp a heavy flat rock. Bait the horizontal trigger stick."}] },
+            "surv_knot1": { title: "BOWLINE KNOT", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: LOOP.\nMake a loop. Pass end through loop (rabbit out of hole)."}, {text: "STEP 2: SECURE.\nAround the tree (standing part) and back down the hole. Pull tight."}] },
+            "surv_knot2": { title: "TAUT-LINE HITCH", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: WRAP.\nWrap rope around anchor. Coil end twice inside the loop."}, {text: "STEP 2: FINISH.\nOne coil outside the loop. Slide to tighten tent guy-lines."}] },
+            "surv_snow": { title: "SNOW TRENCH", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: DIG.\nDig trench slightly larger than body. Roof with skis/branches."}, {text: "STEP 2: INSULATE.\nLine floor with pine boughs to prevent heat loss to ice."}] },
+            "surv_mirror": { title: "SIGNAL MIRROR", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: AIM.\nHold mirror near eye. Extend other hand making a 'V' at target."}, {text: "STEP 2: FLASH.\nCatch sun in mirror and sweep reflection across the 'V'."}] },
+            "surv_forage": { title: "FORAGING: EDIBILITY", color: "text-[#00FF41] border-[#00FF41]/30", category: "SURVIVAL", steps: [{text: "STEP 1: SKIN TEST.\nRub plant on skin. Wait 15 mins for reaction."}, {text: "STEP 2: LIP TEST.\nRub on lip. Wait 15 mins. If no burning/numbing, chew tiny piece."}] },
+
+            // TACTICAL (10)
+            "tac_comms": { title: "IMPROVISED ANTENNA", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: WIRE.\nStrip wire. Wrap to radio antenna."}, {text: "STEP 2: DEPLOY.\nThrow over high tree branch for VHF."}] },
+            "tac_shelter": { title: "FALLOUT SEALING", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: ISOLATE.\nInterior room. HVAC OFF."}, {text: "STEP 2: SEAL.\nPlastic sheeting and duct tape on all vents/doors."}] },
+            "tac_signal": { title: "AIR SIGNALS", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: 'V' / 'X'.\n'V' = Require Assist. 'X' = Require Med."}, {text: "STEP 2: SCALE.\nMake 10ft long with high-contrast rocks/gear."}] },
+            "tac_trip": { title: "PERIMETER TRIPWIRE", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: LINE.\nRun fishing line ankle-high across choke points."}, {text: "STEP 2: ALARM.\nTie to stacked cans or chem-light trigger."}] },
+            "tac_evade": { title: "URBAN EVASION", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: GRAY MAN.\nBlend baseline. Avoid tactical clothing. Walk at normal pace."}, {text: "STEP 2: COUNTER-TRACK.\nTake 3 right turns. If followed, enter crowded public space."}] },
+            "tac_fox": { title: "SILENT MOVEMENT", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: FOX WALK.\nRoll step from outside edge of foot to inside. Keep knees bent."}, {text: "STEP 2: BREATHE.\nBreathe through mouth to reduce noise. Stop and listen often."}] },
+            "tac_zip": { title: "ESCAPE ZIP-TIES", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: TIGHTEN.\nTighten ties as much as possible with teeth to increase tension."}, {text: "STEP 2: STRIKE.\nBring hands down violently against stomach, driving elbows back."}] },
+            "tac_night": { title: "NIGHT VISION", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: ADAPT.\nClose one eye if exposed to bright light to preserve rods in the other."}, {text: "STEP 2: SCAN.\nLook slightly off-center from objects. Rods are on eye periphery."}] },
+            "tac_barricade": { title: "DOOR BARRICADE", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: WEDGE.\nKick rubber wedges under door. Pile heavy furniture."}, {text: "STEP 2: ANGLES.\nTie door handle to heavy anchor point away from the door arc."}] },
+            "tac_breach": { title: "MECHANICAL BREACH", color: "text-[#FFB000] border-[#FFB000]/30", category: "TACTICAL", steps: [{text: "STEP 1: STRIKE.\nUse crowbar/halligan on the locking mechanism side, not hinges."}, {text: "STEP 2: LEVERAGE.\nDrive tool deep into frame gap and push forcefully toward door."}] },
+
+            // CBRN (10)
+            "cbrn_decay": { title: "7-10 DECAY RULE", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "1 HOUR:\nBaseline 100%. Seek deep shelter."}, {text: "49 HOURS:\nLevels at 1%. Rapid scavenging viable."}] },
+            "cbrn_mask": { title: "IMPROVISED RESPIRATOR", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: CUT.\nCut 2-liter bottle to fit face. Tape edges."}, {text: "STEP 2: FILTER.\nStuff mouthpiece with crushed charcoal and damp cotton."}] },
+            "cbrn_decon": { title: "HAZMAT DECON", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: DISCARD.\nRemove outer clothes BEFORE entering shelter."}, {text: "STEP 2: WASH.\nSoap and water. NO scrubbing. NO hair conditioner."}] },
+            "cbrn_ki": { title: "POTASSIUM IODIDE (KI)", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: TIMING.\nTake ONLY when public health officials instruct (protects thyroid)."}, {text: "STEP 2: DOSE.\nAdults 130mg. Children 65mg. Protects for 24 hours."}] },
+            "cbrn_emp": { title: "E.M.P. HARDENING", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: FARADAY.\nWrap electronics in cardboard, then completely seal in heavy aluminum foil."}, {text: "STEP 2: GROUND.\nEnsure no gaps in foil. Store in metal trash can with tight lid."}] },
+            "cbrn_blister": { title: "BLISTER AGENT (MUSTARD)", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: REMOVE.\nStrip contaminated clothing. DO NOT pull over head; cut it off."}, {text: "STEP 2: BLOT.\nBlot skin with dry powders (flour/dirt) to absorb. DO NOT rub."}] },
+            "cbrn_nerve": { title: "NERVE AGENT (VX/SARIN)", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: SYMPTOMS.\nPinpoint pupils, convulsions, foaming."}, {text: "STEP 2: ATROPINE.\nAdminister auto-injector to outer thigh immediately if available."}] },
+            "cbrn_bio": { title: "BIOLOGICAL QUARANTINE", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: ISOLATE.\nSick individuals require separate room/bathroom. Negative pressure if possible."}, {text: "STEP 2: PPE.\nN95 masks and gloves for caretakers. Bleach all waste."}] },
+            "cbrn_water": { title: "RADIOACTIVE WATER", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: SOURCE.\nGroundwater (wells) is safer than surface water (lakes)."}, {text: "STEP 2: FILTER.\nBoiling DOES NOT remove radiation. Use reverse osmosis or earth-filtration."}] },
+            "cbrn_suit": { title: "HAZMAT TEAR REPAIR", color: "text-purple-400 border-purple-500/30", category: "CBRN", steps: [{text: "STEP 1: PINCH.\nPinch the tear closed immediately to prevent ingress."}, {text: "STEP 2: TAPE.\nApply duct tape overlapping the tear by 2 inches in all directions."}] }
+        };
+
+        const menuContainer = document.getElementById('protocol-menu');
+        const categories = ["MEDICAL", "SURVIVAL", "TACTICAL", "CBRN"];
+        
+        categories.forEach(cat => {
+            const catHeader = document.createElement('h3');
+            catHeader.className = "text-[#2D2D2D] text-[10px] font-bold mb-2 tracking-widest mt-6 first:mt-0"; catHeader.innerText = `// ${cat} OPERATIONS`;
+            menuContainer.appendChild(catHeader);
+
+            Object.keys(protocolData).forEach(key => {
+                if (protocolData[key].category === cat) {
+                    const btn = document.createElement('button'); btn.onclick = () => startProtocol(key);
+                    btn.className = `w-full text-left p-3 glass-panel border-l-4 ${protocolData[key].color.split(' ')[1]} flex justify-between items-center mb-2 hover:bg-white/5 transition-all`;
+                    btn.innerHTML = `<span class="font-bold text-xs tracking-wide ${protocolData[key].color.split(' ')[0]}">${protocolData[key].title}</span><span class="text-white/30">></span>`;
+                    menuContainer.appendChild(btn);
+                }
+            });
+        });
+
+        let currentActiveProtocol = null, currentStepIndex = 0;
+        const genericIcon = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`;
+
+        function startProtocol(key) {
+            currentActiveProtocol = protocolData[key]; currentStepIndex = 0;
+            document.getElementById('manual-list').classList.add('hidden'); document.getElementById('manual-viewer').classList.remove('hidden'); document.getElementById('manual-viewer').classList.add('flex');
+            document.getElementById('viewer-title').innerText = currentActiveProtocol.title; document.getElementById('viewer-title').className = `text-lg font-bold tracking-widest truncate pr-2 ${currentActiveProtocol.color.split(' ')[0]}`;
+            document.getElementById('step-container').innerHTML = ''; document.getElementById('next-step-btn').classList.remove('hidden'); document.getElementById('complete-btn').classList.add('hidden');
+            renderStep();
+        }
+
+        function renderStep() {
+            if (currentStepIndex >= currentActiveProtocol.steps.length) return;
+            const stepData = currentActiveProtocol.steps[currentStepIndex]; const stepDiv = document.createElement('div');
+            stepDiv.className = `fade-in-up glass-panel p-3 border-l-4 ${currentActiveProtocol.color.split(' ')[1]}`;
+            stepDiv.innerHTML = `<div class="flex items-start gap-3"><div class="mt-1 ${currentActiveProtocol.color.split(' ')[0]}">${genericIcon}</div><p class="text-white/90 whitespace-pre-line leading-relaxed text-xs tracking-wide font-mono">${stepData.text}</p></div>`;
+            document.getElementById('step-container').appendChild(stepDiv);
+            setTimeout(() => document.getElementById('step-container').scrollTop = document.getElementById('step-container').scrollHeight, 100);
+            currentStepIndex++;
+            if (currentStepIndex >= currentActiveProtocol.steps.length) { document.getElementById('next-step-btn').classList.add('hidden'); document.getElementById('complete-btn').classList.remove('hidden'); }
+        }
+        document.getElementById('next-step-btn').addEventListener('click', renderStep);
+        function exitProtocol() { document.getElementById('manual-viewer').classList.add('hidden'); document.getElementById('manual-viewer').classList.remove('flex'); document.getElementById('manual-list').classList.remove('hidden'); currentActiveProtocol = null; }
+
+        // --- 5. TRAINING LESSONS LOGIC (NEW) ---
+        const lessonData = {
+            "1.1": { title: "THE RULE OF THREES", module: "MOD 1: SURVIVAL CORE", content: "> INITIALIZING TRAINING MODULE 1.1...\n> SUBJECT: THE RULE OF THREES\n\nHuman survivability is strictly governed by physical limitations. Memorize this timeline to prioritize your actions during a crisis.\n\n[1] 3 MINUTES WITHOUT OXYGEN.\nIn toxic environments or water, secure breathing apparatus or exit immediately.\n\n[2] 3 HOURS WITHOUT SHELTER.\nIn extreme environments (blizzards, extreme heat), exposure will kill you faster than dehydration. Secure or build shelter first.\n\n[3] 3 DAYS WITHOUT WATER.\nDehydration leads to cognitive failure. Do not eat if water is unavailable (digestion consumes body water).\n\n[4] 3 WEEKS WITHOUT FOOD.\nStarvation is a slow process. Never expend high calories to secure low-calorie food.\n\n> DIRECTIVE: Always address the shortest timeline first. Do not hunt for food if a storm is approaching." },
+            "1.2": { title: "S.T.O.P. PROCEDURE", module: "MOD 1: SURVIVAL CORE", content: "> INITIALIZING TRAINING MODULE 1.2...\n> SUBJECT: THE S.T.O.P. METHOD\n\nPanic is the leading cause of death in lost/stranded scenarios. If disoriented, execute the S.T.O.P. protocol immediately.\n\n[S] STOP.\nCease all movement. Sit down. Adrenaline induces irrational pacing, burning calories and pushing you further off-grid.\n\n[T] THINK.\nAnalyze your situation. How did you get here? What time of day is it? What resources do you have on your person?\n\n[O] OBSERVE.\nLook for landmarks, tracks, or weather changes. Listen for water or machinery.\n\n[P] PLAN.\nFormulate a strict plan based on your observations. Determine if you should shelter in place or self-rescue based on the Rule of 3s.\n\n> DIRECTIVE: Panic overrides training. Sit down and breathe for 5 minutes before acting." },
+            "2.1": { title: "CARE UNDER FIRE (CUF)", module: "MOD 2: TACTICAL MED", content: "> INITIALIZING TRAINING MODULE 2.1...\n> SUBJECT: CARE UNDER FIRE\n\nMedical intervention during active hostile engagement requires a shift in priorities.\n\n[1] RETURN FIRE.\nThe best medicine on a battlefield is fire superiority. Do not treat a patient while actively taking accurate fire.\n\n[2] PATIENT MOVEMENT.\nInstruct the patient to stay in the fight if able, or direct them to move to cover. Do not expose yourself to rescue them if it results in two casualties.\n\n[3] HEMORRHAGE CONTROL.\nThe ONLY medical intervention allowed during CUF is the application of a limb tourniquet for massive arterial bleeding.\n\n> DIRECTIVE: Secure the perimeter before transitioning to Tactical Field Care (TFC). Ignore airways and minor wounds until behind hard cover." },
+            "3.1": { title: "RADIATION TYPES", module: "MOD 3: CBRN DYNAMICS", content: "> INITIALIZING TRAINING MODULE 3.1...\n> SUBJECT: ALPHA, BETA, GAMMA\n\nUnderstanding the threat dictates the defense.\n\n[ALPHA PARTICLES]\nHeavy, slow. Cannot penetrate skin or a sheet of paper. DEADLY if ingested or inhaled. Defense: N95 Mask, do not eat local flora.\n\n[BETA PARTICLES]\nFaster, lighter. Can penetrate bare skin causing 'Beta Burns'. Cannot penetrate heavy clothing or thin metal. Defense: Hazmat suit, heavy winter gear.\n\n[GAMMA RAYS]\nPure energy. Highly penetrating. Will pass right through your body, destroying DNA. Defense: Dense mass. Lead, thick concrete, packed earth, or water.\n\n> DIRECTIVE: Fallout dust contains Alpha and Beta. Keep it off your skin and out of your lungs. Gamma requires physical distance or heavy shielding." },
+            "4.1": { title: "THE GRAY MAN", module: "MOD 4: URBAN EVASION", content: "> INITIALIZING TRAINING MODULE 4.1...\n> SUBJECT: GRAY MAN THEORY\n\nIn a societal collapse, looking prepared makes you a target. The goal is absolute invisibility through conformity.\n\n[1] AESTHETICS.\nDo not wear tactical backpacks, camo, or military boots. Wear muted, dirty, common clothing (jeans, plain hoodie, worn sneakers).\n\n[2] POSTURE.\nDo not walk with military precision or constantly 'check your six'. Mimic the posture of the crowd. If they look scared, look scared. If they look tired, slouch.\n\n[3] EYE CONTACT.\nAvoid eye contact, but do not actively hide your face, as this draws suspicion. Look slightly downward or past people.\n\n> DIRECTIVE: Your objective is to be entirely unmemorable to hostile forces or desperate scavengers." }
+        };
+
+        const trainMenuContainer = document.getElementById('lesson-menu');
+        let currentModuleHeader = "";
+        
+        Object.keys(lessonData).forEach(key => {
+            if (lessonData[key].module !== currentModuleHeader) {
+                currentModuleHeader = lessonData[key].module;
+                const modHeader = document.createElement('h3');
+                modHeader.className = "text-[#00FF41]/70 text-[10px] font-bold mb-2 tracking-widest mt-6 first:mt-0"; 
+                modHeader.innerText = `// ${currentModuleHeader}`;
+                trainMenuContainer.appendChild(modHeader);
+            }
+            
+            // Check local storage for completion
+            const isCompleted = localStorage.getItem(`aegis_lesson_${key}`) === 'true';
+
+            const btn = document.createElement('button'); 
+            btn.onclick = () => openLesson(key);
+            btn.id = `lesson-btn-${key}`;
+            btn.className = `w-full text-left p-3 glass-panel border-l-4 ${isCompleted ? 'border-[#00FF41] bg-[#00FF41]/10' : 'border-[#00FF41]/40'} flex justify-between items-center mb-2 hover:bg-[#00FF41]/10 transition-all`;
+            btn.innerHTML = `<span class="font-bold text-xs tracking-wide text-[#00FF41] flex items-center gap-2"><span class="text-[10px] opacity-70">[${key}]</span> ${lessonData[key].title}</span>
+                             <span class="text-[#00FF41]">${isCompleted ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>' : '<span class="opacity-50">></span>'}</span>`;
+            trainMenuContainer.appendChild(btn);
+        });
+
+        let typeInterval;
+        let currentLessonKey = null;
+
+        function openLesson(key) {
+            currentLessonKey = key;
+            const lesson = lessonData[key];
+            
+            document.getElementById('lesson-list').classList.add('hidden');
+            document.getElementById('lesson-viewer').classList.remove('hidden');
+            document.getElementById('lesson-viewer').classList.add('flex');
+            
+            document.getElementById('lesson-title').innerText = `${key} ${lesson.title}`;
+            
+            const contentBox = document.getElementById('lesson-content');
+            contentBox.innerHTML = '';
+            document.getElementById('lesson-complete-btn').disabled = true;
+
+            // Typewriter Effect
+            let i = 0;
+            clearInterval(typeInterval);
+            typeInterval = setInterval(() => {
+                if (i < lesson.content.length) {
+                    contentBox.innerHTML += lesson.content.charAt(i);
+                    i++;
+                    contentBox.parentElement.scrollTop = contentBox.parentElement.scrollHeight;
+                } else {
+                    clearInterval(typeInterval);
+                    document.getElementById('lesson-complete-btn').disabled = false;
+                }
+            }, 15); // Speed of typing
+        }
+
+        function markLessonComplete() {
+            if(!currentLessonKey) return;
+            localStorage.setItem(`aegis_lesson_${currentLessonKey}`, 'true');
+            
+            // Update UI Button in List
+            const btn = document.getElementById(`lesson-btn-${currentLessonKey}`);
+            btn.classList.remove('border-[#00FF41]/40');
+            btn.classList.add('border-[#00FF41]', 'bg-[#00FF41]/10');
+            btn.innerHTML = `<span class="font-bold text-xs tracking-wide text-[#00FF41] flex items-center gap-2"><span class="text-[10px] opacity-70">[${currentLessonKey}]</span> ${lessonData[currentLessonKey].title}</span>
+                             <span class="text-[#00FF41]"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg></span>`;
+            
+            exitLesson();
+        }
+
+        function exitLesson() {
+            clearInterval(typeInterval);
+            document.getElementById('lesson-viewer').classList.add('hidden');
+            document.getElementById('lesson-viewer').classList.remove('flex');
+            document.getElementById('lesson-list').classList.remove('hidden');
+            currentLessonKey = null;
+        }
 
     </script>
 </body>
